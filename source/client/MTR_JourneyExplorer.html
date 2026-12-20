@@ -1,0 +1,2154 @@
+ <!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>MTR Journey Explorer</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f172a;
+    --bg-elevated: #1e293b;
+    --bg-card: #1e293b99;
+    --bg-soft: #0f172a;
+    --bg-map: #111c30;
+    --bg-dot: #33415580;
+    --border: #334155;
+    --border-strong: #475569;
+    --text: #e2e8f0;
+    --text-strong: #f8fafc;
+    --text-muted: #94a3b8;
+    --text-faint: #64748b;
+    --accent: #fde047;
+    --accent-soft: #fde0470c;
+    --origin: #38bdf8;
+    --station-fill: #f8fafc;
+    --station-stroke: #020617;
+    --label-zh: #f1f5f9;
+    --label-en: #cbd5e1;
+    --label-stroke: #111c30;
+    --track-bg: #020617;
+    --connector: #94a3b8;
+    --overlay-bg: rgba(15, 23, 42, 0.9);
+  }
+
+  [data-theme="light"] {
+    color-scheme: light;
+    --bg: #f8fafc;
+    --bg-elevated: #ffffff;
+    --bg-card: #ffffffee;
+    --bg-soft: #f1f5f9;
+    --bg-map: #e2e8f0;
+    --bg-dot: #94a3b866;
+    --border: #cbd5e1;
+    --border-strong: #94a3b8;
+    --text: #334155;
+    --text-strong: #0f172a;
+    --text-muted: #64748b;
+    --text-faint: #94a3b8;
+    --accent: #ca8a04;
+    --accent-soft: #fef08a55;
+    --origin: #0284c7;
+    /* Station nodes stay same as dark mode */
+    --station-fill: #f8fafc;
+    --station-stroke: #020617;
+    /* Labels adapt for light map readability */
+    --label-zh: #0f172a;
+    --label-en: #334155;
+    --label-stroke: #f8fafc;
+    /* Track outer frame stays dark (no white outline) */
+    --track-bg: #cbd5e1;
+    --connector: #64748b;
+    --overlay-bg: rgba(248, 250, 252, 0.92);
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    transition: background-color .2s ease, color .2s ease;
+  }
+  .app { display: flex; min-height: 100dvh; }
+  .sidebar {
+    width: 380px;
+    flex-shrink: 0;
+    padding: 22px;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .workspace {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    position: static;
+  }
+  @media (min-width: 1051px) {
+    .workspace {
+      height: 100dvh;
+      width: calc(100dvw - 380px);
+      left: 380px;
+      overflow: sticky; 
+      position: fixed;
+    }
+  }
+  .map-shell {
+    position: relative;
+    flex: 1;
+    min-height: 760px;
+    overflow: hidden;
+    background-color: var(--bg-map);
+    background-image: radial-gradient(var(--bg-dot) 1px, transparent 1px);
+    background-size: 24px 24px;
+  }
+  #mtr-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    user-select: none;
+  }
+  select, button, input { font: inherit; }
+  select {
+    width: 100%;
+    padding: 11px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--bg-elevated);
+    color: var(--text-strong);
+  }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; opacity: .45; }
+  button:focus-visible, select:focus-visible, input:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  .btn {
+    padding: 9px 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    background: var(--bg-elevated);
+    color: var(--text);
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-soft); }
+  .card {
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 13px;
+    background: var(--bg-card);
+  }
+  .small { font-size: 12px; line-height: 1.55; color: var(--text-muted); }
+  .label {
+    display: block;
+    margin-bottom: 7px;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: .12em;
+  }
+  .comparison {
+    width: 100%;
+    padding: 11px;
+    text-align: left;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: var(--bg-soft);
+  }
+  .comparison.selected {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .comparison strong { display: block; font-size: 13px; color: var(--text-strong); }
+  .comparison span { display: block; margin-top: 4px; font-size: 12px; color: var(--text-muted); }
+
+  .track-bg {
+    fill: none;
+    stroke: var(--track-bg);
+    stroke-width: 24;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .track {
+    fill: none;
+    stroke-width: 14;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    transition: opacity .2s;
+  }
+  .connector {
+    fill: none;
+    stroke: var(--connector);
+    stroke-width: 4;
+    stroke-linecap: round;
+    opacity: .75;
+  }
+  .walking-link { stroke-dasharray: 9 7; }
+
+  .route-glow {
+    fill: none;
+    stroke: #fde047;
+    stroke-width: 15;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: .22;
+    filter: url(#route-soft-glow);
+    pointer-events: none;
+  }
+  .route-core {
+    fill: none;
+    stroke: #fde047;
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 18 12;
+    stroke-dashoffset: 0;
+    animation: ants 1.1s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes ants {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -30; }
+  }
+  .effects-paused .route-core { animation-play-state: paused; }
+
+  .station { cursor: pointer; outline: none; }
+  .station-hit { fill: transparent; }
+  .station-node { fill: var(--station-fill); stroke: var(--station-stroke); stroke-width: 3; }
+  .transfer-station-node {
+    fill: none;
+    stroke: var(--station-fill);
+    stroke-width: 16;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .station:hover .station-node,
+  .station:focus-visible .station-node { fill: #fde047; }
+  .station:hover .transfer-station-node,
+  .station:focus-visible .transfer-station-node { stroke: #fde047; }
+  .station-ring { fill: none; stroke-width: 4; display: none; pointer-events: none; }
+  .station.origin .station-ring { display: block; stroke: var(--origin); }
+  .station.destination .station-ring { display: block; stroke: #fde047; }
+  .station.on-route .station-node { fill: #fef9c3; }
+
+  .stn-zh, .stn-en {
+    dominant-baseline: middle;
+    pointer-events: none;
+    paint-order: stroke;
+    stroke: var(--label-stroke);
+    stroke-width: 5;
+    stroke-linejoin: round;
+  }
+  .stn-zh {
+    font-family: "Noto Serif TC", "Songti TC", "SimSun", serif;
+    font-size: 30px;
+    font-weight: 600;
+    fill: var(--label-zh);
+  }
+  .stn-en {
+    font-family: "Helvetica Neue", Arial, sans-serif;
+    font-size: 20px;
+    font-weight: 500;
+    fill: var(--label-en);
+  }
+  .labels-hidden .stn-zh, .labels-hidden .stn-en { display: none; }
+  #moving-dot { pointer-events: none; }
+  .swatch { display: inline-block; width: 22px; height: 5px; border-radius: 99px; }
+  .itinerary-row {
+    padding: 9px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 40%, transparent);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  /* Theme-aware overrides for Tailwind utility classes used in markup */
+  .text-white, .text-slate-200 { color: var(--text-strong) !important; }
+  .text-slate-400, .text-slate-500 { color: var(--text-muted) !important; }
+  .text-slate-300 { color: var(--text) !important; }
+  .bg-slate-900, .bg-slate-900\/90 { background-color: var(--bg-soft) !important; }
+  .border-slate-700, .border-slate-600 { border-color: var(--border) !important; }
+  .text-yellow-300, .text-yellow-200 { color: var(--accent) !important; }
+  .text-sky-300 { color: var(--origin) !important; }
+  .text-amber-300 { color: #d97706 !important; }
+  [data-theme="light"] .text-amber-300 { color: #b45309 !important; }
+  .bg-amber-400\/10 { background-color: color-mix(in srgb, #f59e0b 12%, transparent) !important; }
+  [data-theme="light"] .bg-amber-400\/10 { background-color: color-mix(in srgb, #f59e0b 18%, transparent) !important; }
+
+  .overlay-panel {
+    border: 1px solid var(--border);
+    background: var(--overlay-bg);
+  }
+
+  #theme-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  #theme-toggle .icon-sun { display: none; }
+  #theme-toggle .icon-moon { display: inline; }
+  [data-theme="light"] #theme-toggle .icon-sun { display: inline; }
+  [data-theme="light"] #theme-toggle .icon-moon { display: none; }
+
+  @media (max-width: 1050px) {
+    .app { flex-direction: column; }
+    .sidebar { width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+    .panel-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+    .map-shell { min-height: 680px; }
+  }
+  @media (max-width: 600px) {
+    .sidebar { padding: 16px; }
+    .panel-grid { display: block;}
+    .map-shell { min-height: 520px; }
+  }
+
+  /* ---- Saved journeys & favourite stations ---- */
+  .fav-star {
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+    opacity: .55;
+    transition: opacity .15s, transform .15s;
+    user-select: none;
+  }
+  .fav-star:hover, .fav-star.active { opacity: 1; transform: scale(1.15); }
+  .fav-star.active { color: #fbbf24; }
+  .crud-list { max-height: 220px; overflow-y: auto; }
+  .crud-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+    font-size: 12px;
+  }
+  .crud-item:last-child { border-bottom: 0; }
+  .crud-item .meta { flex: 1; min-width: 0; }
+  .crud-item .title { font-weight: 600; color: var(--text-strong); }
+  .crud-item .sub { color: var(--text-muted); margin-top: 2px; word-break: break-word; }
+  .crud-item .actions { display: flex; gap: 4px; flex-shrink: 0; }
+  .crud-item .actions button {
+    padding: 4px 7px;
+    font-size: 11px;
+    border-radius: 6px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-elevated);
+    color: var(--text);
+  }
+  .crud-item .actions button:hover { background: var(--bg-soft); }
+  .crud-item .actions button.danger:hover { border-color: #f87171; color: #f87171; }
+  .station.favourite .station-node { stroke: #fbbf24; stroke-width: 4; }
+  .station.favourite .transfer-station-node { stroke: #fbbf24; }
+  .empty-hint { font-size: 12px; color: var(--text-faint); padding: 8px 0; }
+  #save-route-btn:disabled { opacity: .45; }
+  .note-input {
+    width: 100%;
+    margin-top: 6px;
+    padding: 7px 9px;
+    border: 1px solid var(--border-strong);
+    border-radius: 8px;
+    background: var(--bg-elevated);
+    color: var(--text-strong);
+    font-size: 12px;
+  }
+
+  #route-error {
+    color: #f87171;
+    font-weight: 600;
+  }
+  [data-theme="light"] #route-error {
+    color: #b91c1c;
+  }
+</style>
+</head>
+
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <header class="mb-6 flex items-center gap-3">
+      <div class="flex h-11 w-11 items-center justify-center rounded-xl bg-yellow-300 text-xl font-black text-slate-900">M</div>
+      <div>
+        <h1 class="text-xl font-bold text-white">MTR Journey Explorer</h1>
+        <p class="text-xs text-slate-400">Weighted routing · Simulated departures</p>
+      </div>
+    </header>
+
+    <div class="panel-grid">
+      <!-- LEFT COLUMN (Balanced for 2-column view at <= 1050px) -->
+      <div class="space-y-5">
+        <!-- Route Analytics Section -->
+        <section aria-label="Route analytics">
+          <div class="card">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-semibold text-white">Route Analytics</h2>
+              <span id="mode-badge" class="text-xs text-yellow-300">Fastest time</span>
+            </div>
+
+            <div class="mt-4 rounded-xl bg-slate-900 p-4">
+              <div class="flex items-baseline gap-2">
+                <strong id="total-time" class="text-4xl text-white">—</strong>
+                <span class="text-sm text-slate-400">min estimated</span>
+              </div>
+            </div>
+
+            <div class="mt-3 grid grid-cols-3 gap-2 text-center">
+              <div class="rounded-lg bg-slate-900 p-2">
+                <strong id="ride-time" class="block text-lg text-white">—</strong>
+                <span class="text-[10px] text-slate-400">Ride min</span>
+              </div>
+              <div class="rounded-lg bg-slate-900 p-2">
+                <strong id="transfer-time" class="block text-lg text-white">—</strong>
+                <span class="text-[10px] text-slate-400">Transfer min</span>
+              </div>
+              <div class="rounded-lg bg-slate-900 p-2">
+                <strong id="walk-time" class="block text-lg text-white">—</strong>
+                <span class="text-[10px] text-slate-400">Walk min</span>
+              </div>
+            </div>
+
+            <div class="mt-4 flex justify-between text-sm">
+              <span><strong id="stops" class="text-white">—</strong> rail stops</span>
+              <span><strong id="transfers" class="text-white">—</strong> line changes</span>
+            </div>
+
+            <details class="mt-4 border-t border-slate-700 pt-3">
+              <summary class="cursor-pointer text-sm">Station-by-station times</summary>
+              <ol id="itinerary" class="mt-2 max-h-80 overflow-y-auto"></ol>
+            </details>
+          </div>
+
+          <details class="mt-4">
+            <summary class="cursor-pointer text-sm text-slate-400">Line legend</summary>
+            <div id="legend" class="mt-3 space-y-2 text-xs"></div>
+          </details>
+        </section>
+
+        <!-- Journey Controls Section (Moved to left column) -->
+        <section aria-label="Journey controls">
+          <div class="card">
+            <label for="origin" class="label text-sky-300">Origin</label>
+            <select id="origin"></select>
+
+            <div class="my-3 flex items-center justify-between gap-3">
+              <button id="swap" class="btn" aria-label="Swap origin and destination">⇅ Swap</button>
+            </div>
+
+            <label for="destination" class="label text-yellow-300">Destination</label>
+            <select id="destination"></select>
+
+            <p id="route-error" class="small mt-2" role="alert" aria-live="polite" hidden></p>
+
+            <div class="mt-5">
+              <div class="label text-slate-400">Compare routes</div>
+              <div class="grid grid-cols-2 gap-2">
+                <button id="fastest-choice" class="comparison selected" aria-pressed="true">
+                  <strong>⚡ Fastest time</strong>
+                  <span id="fastest-comparison">—</span>
+                </button>
+                <button id="shortest-choice" class="comparison" aria-pressed="false">
+                  <strong>◎ Fewest stations</strong>
+                  <span id="shortest-comparison">—</span>
+                </button>
+              </div>
+            </div>
+
+            <fieldset class="mt-4">
+              <legend class="label text-slate-400">Click station to set</legend>
+              <div class="flex gap-5 text-sm">
+                <label class="flex items-center gap-2">
+                  <input type="radio" name="target" value="origin" checked class="accent-sky-400">
+                  Origin
+                </label>
+                <label class="flex items-center gap-2">
+                  <input type="radio" name="target" value="destination" class="accent-yellow-300">
+                  Destination
+                </label>
+              </div>
+              <p id="click-hint" class="small mt-2">The selection target alternates automatically.</p>
+            </fieldset>
+          </div>
+        </section>
+      </div>
+
+      <!-- RIGHT COLUMN -->
+      <div class="space-y-5">
+        <!-- Next 2 Origin Departures Section -->
+        <section aria-label="Live departures">
+          <div class="card">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Next 2 origin departures</h2>
+              <span class="rounded bg-amber-400/10 px-2 py-1 text-[10px] font-bold uppercase text-amber-300">
+                LIVE Data
+              </span>
+            </div>
+            <label for="arrival-direction" class="small mb-2 block">Line / departure direction</label>
+            <select id="arrival-direction" class="text-sm"></select>
+
+            <p id="arrival-note" class="small mt-3"></p>
+
+            <div class="mt-3 grid grid-cols-2 gap-3">
+              <div class="rounded-lg bg-slate-900 p-3">
+                <div class="text-[10px] uppercase tracking-wider text-slate-500">Next</div>
+                <div id="arrival-one-time" class="mt-1 text-xl font-bold text-white">—</div>
+                <div id="arrival-one-countdown" class="mt-1 text-xs text-yellow-300">—</div>
+              </div>
+              <div class="rounded-lg bg-slate-900 p-3">
+                <div class="text-[10px] uppercase tracking-wider text-slate-500">Following</div>
+                <div id="arrival-two-time" class="mt-1 text-xl font-bold text-white">—</div>
+                <div id="arrival-two-countdown" class="mt-1 text-xs text-yellow-300">—</div>
+              </div>
+            </div>
+
+            <p id="headway-note" class="small mt-3"></p>
+            <p id="device-clock" class="small mt-1"></p>
+            <p class="small mt-2">
+              Illustrative service 06:00–01:00.
+              Weekday peaks: 07:00–09:00 and 17:00–19:00.
+            </p>
+          </div>
+        </section>
+
+        <!-- Favourite Stations (CRUD) -->
+        <section aria-label="Favourite stations">
+          <div class="card">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Favourite Stations</h2>
+              <span class="text-[10px] text-slate-400">localStorage</span>
+            </div>
+            <p class="small mb-3">Click the button and add note (e.g. Home / Office). Load it by clicking the row.</p>
+            <div class="flex gap-2 mb-3">
+              <button id="fav-current-origin" class="btn text-xs flex-1" type="button">★ Fav Origin</button>
+              <button id="fav-current-dest" class="btn text-xs flex-1" type="button">★ Fav Dest</button>
+            </div>
+            <div id="fav-stations-list" class="crud-list"></div>
+            <p id="fav-stations-empty" class="empty-hint">No favourite stations yet.</p>
+          </div>
+        </section>
+
+        <!-- Saved Journeys (CRUD) -->
+        <section aria-label="Saved journeys">
+          <div class="card">
+            <div class="mb-3 flex items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold text-white">Saved Journeys</h2>
+              <span class="text-[10px] text-slate-400">localStorage</span>
+            </div>
+            <button id="save-route-btn" class="btn w-full text-sm mb-3" type="button" disabled>
+              💾 Save current route
+            </button>
+            <div id="saved-journeys-list" class="crud-list"></div>
+            <p id="saved-journeys-empty" class="empty-hint">No saved journeys yet. Plan a route then save it.</p>
+          </div>
+        </section>
+      </div>
+
+    </div>
+  </aside>
+
+  <main class="workspace">
+    <header class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-700 px-5 py-4">
+      <div>
+        <h2 id="journey-title" class="text-sm font-semibold text-white">Loading network…</h2>
+        <p class="small mt-1">Drag to pan · Scroll/pinch to zoom · Click stations to plan</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button id="theme-toggle" class="btn" aria-label="Toggle light / dark mode" title="Toggle theme">
+          <span class="icon-sun" aria-hidden="true">☀</span>
+          <span class="icon-moon" aria-hidden="true">☾</span>
+          <span class="theme-label">Theme</span>
+        </button>
+        <button id="zoom-in" class="btn" aria-label="Zoom in">+</button>
+        <button id="zoom-out" class="btn" aria-label="Zoom out">−</button>
+        <button id="fit-route" class="btn">Fit route</button>
+        <button id="reset-view" class="btn">Full map</button>
+        <button id="labels" class="btn" aria-pressed="true">Labels</button>
+      </div>
+    </header>
+
+    <div class="map-shell">
+      <svg id="mtr-svg" viewBox="0 0 4000 2500"
+           xmlns="http://www.w3.org/2000/svg"
+           role="img" aria-label="Interactive MTR journey map">
+        <title>MTR weighted route explorer</title>
+        <desc>Ten lines with travel-time routing, selectable stations, and directional journey animation.</desc>
+        <defs>
+          <filter id="dot-glow" x="-250%" y="-250%" width="600%" height="600%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation="9" result="blur"/>
+            <feMerge>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="blur"/>
+              <feMergeNode in="SourceGraphic"/>
+            </feMerge>
+          </filter>
+          <filter id="route-soft-glow" x="-10%" y="-10%" width="120%" height="120%">
+            <feGaussianBlur stdDeviation="3"/>
+          </filter>
+        </defs>
+        <g id="track-backgrounds"></g>
+        <g id="tracks"></g>
+        <g id="connectors"></g>
+        <path id="route-glow" class="route-glow" d=""/>
+        <path id="route-core" class="route-core" d=""/>
+        <g id="stations"></g>
+        <g id="moving-dot" visibility="hidden">
+          <circle r="12" fill="#fde047" filter="url(#dot-glow)"/>
+          <circle r="4.5" fill="#fffde7"/>
+        </g>
+      </svg>
+
+      <div class="pointer-events-none absolute bottom-4 left-4 rounded-xl overlay-panel px-4 py-3 text-xs">
+        <span class="text-sky-300">● Origin</span>
+        <span class="ml-3 text-yellow-300">● Destination</span>
+        <p class="mt-2 small">Yellow flow follows the selected route</p>
+      </div>
+      <div id="motion-status" class="pointer-events-none absolute bottom-4 right-4 rounded-lg overlay-panel px-3 py-2 text-xs">
+        Ready
+      </div>
+    </div>
+
+    <footer class="border-t border-slate-700 px-5 py-3 small">
+      Rail stops exclude origin, walking links, and platform transfers. 
+      All times and departures are simulated estimates.
+    </footer>
+  </main>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = $("mtr-svg");
+  const fmt = number => Number(number.toFixed(1)).toString();
+
+  // Requirement 1: Hardcoded animation speed constant
+  const ANIMATION_SPEED = 4.5;
+
+  function svgEl(tag, attributes = {}) {
+    const node = document.createElementNS(NS, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    return node;
+  }
+  function textNode(tag, text, className = "") {
+    const node = document.createElement(tag);
+    node.textContent = text;
+    node.className = className;
+    return node;
+  }
+
+  // Headways: [weekday peak, non-peak], in illustrative minutes.
+  const lines = {
+    TWL: {name:"Tsuen Wan Line", color:"#E2231A", headways:[2,4]},
+    KTL: {name:"Kwun Tong Line", color:"#008D33", headways:[2,4]},
+    ISL: {name:"Island Line", color:"#0071CE", headways:[2,4]},
+    TKL: {name:"Tseung Kwan O Line", color:"#8C318E", headways:[3,5]},
+    EAL: {name:"East Rail Line", color:"#53B3E8", headways:[3,6]},
+    TML: {name:"Tuen Ma Line", color:"#923019", headways:[3,6]},
+    SIL: {name:"South Island Line", color:"#B5BD00", headways:[3,6]},
+    TCL: {name:"Tung Chung Line", color:"#F7931E", headways:[4,8]},
+    AEL: {name:"Airport Express", color:"#00A499", headways:[10,12]},
+    DRL: {name:"Disneyland Resort Line", color:"#EA5599", headways:[5,10]}
+  };
+
+  const stationData = `
+TSW|Tsuen Wan|荃灣|590|1000|top
+TWH|Tai Wo Hau|大窩口|790|1000|top
+KWH|Kwai Hing|葵興|950|1000|top
+KWF|Kwai Fong|葵芳|1110|1000|top
+LAK|Lai King|荔景|1270|1000|top
+MEF|Mei Foo|美孚|1430|1000|top
+LCK|Lai Chi Kok|荔枝角|1590|1000|top
+CSW|Cheung Sha Wan|長沙灣|1750|1000|top
+SSP|Sham Shui Po|深水埗|1910|1000|top
+PRE|Prince Edward|太子|2017|1100|left
+MOK|Mong Kok|旺角|2017|1200|left
+YMT|Yau Ma Tei|油麻地|2017|1300|left
+JOR|Jordan|佐敦|2010|1420|left
+TST|Tsim Sha Tsui|尖沙咀|2010|1540|right
+ADM|Admiralty|金鐘|1895|1861|bottom
+CEN|Central|中環|1710|1847|bottom
+WHA|Whampoa|黃埔|2604|1460|right
+HOM|Ho Man Tin|何文田|2464|1387|top
+SKM|Shek Kip Mei|石硤尾|2124|1000|bottom
+KOT|Kowloon Tong|九龍塘|2364|1000|top
+LOF|Lok Fu|樂富|2484|1000|top
+WTS|Wong Tai Sin|黃大仙|2604|1000|top
+DIH|Diamond Hill|鑽石山|2844|1000|top
+CHH|Choi Hung|彩虹|2964|1000|top
+KOB|Kowloon Bay|九龍灣|3059.1|1034.9|right
+NTK|Ngau Tau Kok|牛頭角|3084|1120|right
+KWT|Kwun Tong|觀塘|3084|1240|right
+LAT|Lam Tin|藍田|3084|1360|right
+YAT|Yau Tong|油塘|3204|1485|bottom
+TIK|Tiu Keng Leng|調景嶺|3364|1485|bottom
+KET|Kennedy Town|堅尼地城|970|1854|bottom
+HKU|HKU|香港大學|1155|1854|bottom
+SYP|Sai Ying Pun|西營盤|1340|1854|bottom
+SHW|Sheung Wan|上環|1525|1854|bottom
+WAC|Wan Chai|灣仔|2080|1854|bottom
+CAB|Causeway Bay|銅鑼灣|2265|1854|bottom
+TIH|Tin Hau|天后|2450|1854|bottom
+FOH|Fortress Hill|炮台山|2635|1854|bottom
+NOP|North Point|北角|2820|1847|bottom
+QUB|Quarry Bay|鰂魚涌|3005|1847|bottom
+TAK|Tai Koo|太古|3190|1854|bottom
+SWH|Sai Wan Ho|西灣河|3375|1854|bottom
+SKW|Shau Kei Wan|筲箕灣|3575|1974|left
+HFC|Heng Fa Chuen|杏花邨|3655|2174|left
+CHW|Chai Wan|柴灣|3655|2334|left
+TKO|Tseung Kwan O|將軍澳|3540|1490|top
+HAH|Hang Hau|坑口|3640|1290|left
+POA|Po Lam|寶琳|3640|1130|left
+LHP|LOHAS Park|康城|3640|1604|left
+EXC|Exhibition Centre|會展|2080|1754|right
+HUH|Hung Hom|紅磡|2259|1565|right
+MKK|Mong Kok East|旺角東|2364|1240|left
+TAW|Tai Wai|大圍|2371|800|left
+SHT|Sha Tin|沙田|2364|660|left
+FOT|Fo Tan|火炭|2364|520|left
+RAC|Racecourse|馬場|2424|520|right
+UNI|University|大學|2284|320|bottom
+TAP|Tai Po Market|大埔墟|2084|320|bottom
+TWO|Tai Wo|太和|1904|320|bottom
+FAN|Fanling|粉嶺|1724|320|bottom
+SHS|Sheung Shui|上水|1544|320|top
+LOW|Lo Wu|羅湖|1364|320|top
+LMC|Lok Ma Chau|落馬洲|1244|380|bottom
+TUM|Tuen Mun|屯門|390|760|left
+SIH|Siu Hong|兆康|390|560|left
+TIS|Tin Shui Wai|天水圍|450|320|top
+LOP|Long Ping|朗屏|510|440|right
+YUL|Yuen Long|元朗|510|560|right
+KSR|Kam Sheung Road|錦上路|510|700|right
+TWW|Tsuen Wan West|荃灣西|590|860|top
+NAC|Nam Cheong|南昌|1423|1115|right
+AUS|Austin|柯士甸|1810|1520|left
+ETS|East Tsim Sha Tsui|尖東|2090|1620|bottom
+TKW|To Kwa Wan|土瓜灣|2684|1314|right
+SUW|Sung Wong Toi|宋皇臺|2784|1214|right
+KAT|Kai Tak|啟德|2844|1120|right
+HIK|Hin Keng|顯徑|2584|880|top
+CKT|Che Kung Temple|車公廟|2624|660|right
+STW|Sha Tin Wai|沙田圍|2624|520|right
+CIO|City One|第一城|2704|320|bottom
+SHM|Shek Mun|石門|2884|320|bottom
+TSH|Tai Shui Hang|大水坑|3064|320|bottom
+HEO|Heng On|恆安|3244|320|bottom
+MOS|Ma On Shan|馬鞍山|3424|320|bottom
+WKS|Wu Kai Sha|烏溪沙|3604|320|bottom
+OCP|Ocean Park|海洋公園|2015|2000|right
+WCH|Wong Chuk Hang|黃竹坑|1775|2142|bottom
+LET|Lei Tung|利東|1475|2262|bottom
+SOH|South Horizons|海怡半島|1235|2262|bottom
+HOK|Hong Kong|香港|1710|1793|right
+KOW|Kowloon|九龍|1409|1520|left
+OLY|Olympic|奧運|1416|1340|left
+TSY|Tsing Yi|青衣|1065|1135|right
+SUN|Sunny Bay|欣澳|895|1325|right
+TUC|Tung Chung|東涌|630|1580|bottom
+AIR|Airport|機場|550|1460|left
+AWE|AsiaWorld-Expo|博覽館|648.4|1315|top
+DIS|Disneyland Resort|迪士尼|1010|1460|bottom
+`.trim();
+
+  const stations = new Map();
+  const adjacency = new Map();
+  stationData.split("\n").forEach(row => {
+    const [id, name, zh, x, y, side] = row.split("|");
+    stations.set(id, {
+      id, name, zh, x:Number(x), y:Number(y), side,
+      anchors:new Map(), lines:new Set()
+    });
+    adjacency.set(id, []);
+  });
+
+  const trackDefinitions = [
+    {
+      id:"twl", line:"TWL",
+      order: "CEN ADM TST JOR YMT MOK PRE SSP CSW LCK MEF LAK KWF KWH TWH TSW",
+      minutes: [2,5,2,2,1,1,2,2,2,2,3,3,2,2,2],
+      d:"M590 1000 L1910 1000 A100 100 0 0 1 2010 1100 L2010 1740 A100 100 0 0 1 1910 1840 L1710 1840"
+    },
+    {
+      id:"ktl", line:"KTL",
+      order:"WHA HOM YMT MOK PRE SKM KOT LOF WTS DIH CHH KOB NTK KWT LAT YAT TIK",
+      minutes:[2,3,1,1,2,2,2,2,2,2,3,2,2,2,3,2],
+      d:"M2604 1460 L2544 1390 A60 60 0 0 0 2524 1380 L2124 1380 A100 100 0 0 1 2024 1280 L2024 1100 A100 100 0 0 1 2124 1000 L2984 1000 A100 100 0 0 1 3084 1100 L3084 1380 A100 100 0 0 0 3184 1480 L3364 1480"
+    },
+    {
+      id:"isl", line:"ISL",
+      order:"KET HKU SYP SHW CEN ADM WAC CAB TIH FOH NOP QUB TAK SWH SKW HFC CHW",
+      minutes:[2,2,2,2,2,2,2,2,2,2,2,2,2,2,4,3],
+      d:"M970 1854 L3413.6 1854 A100 100 0 0 1 3484.4 1883.3 L3625.7 2024.7 A100 100 0 0 1 3655 2095.4 L3655 2334"
+    },
+    {
+      id:"tkl-main", line:"TKL",
+      order:"NOP QUB YAT TIK TKO HAH POA",
+      minutes:[2,4,2,2,2,2],
+      d:"M2820 1840 L3005 1840 A79 79 0 0 0 3084 1761 L3084 1590 A100 100 0 0 1 3184 1490 L3540 1490 A100 100 0 0 0 3640 1390 L3640 1130"
+    },
+    {
+      id:"tkl-lohas", line:"TKL", order:"TKO LHP", minutes:[4],
+      d:"M3540 1490 L3540 1504 A100 100 0 0 1 3640 1604"
+    },
+    {
+      id:"eal-main", line:"EAL",
+      order:"LOW SHS FAN TWO TAP UNI FOT SHT TAW KOT MKK HUH EXC ADM",
+      minutes:[5,3,5,2,6,4,3,2,4,3,4,5,2],
+      d:"M1364 320 L2284 320 A80 80 0 0 1 2364 400 L2364 1429.3 A100 100 0 0 1 2334.7 1500 L1995.3 1838.7 A100 100 0 0 1 1935 1868 L1895 1868"
+    },
+    {
+      id:"eal-lmc", line:"EAL", order:"SHS LMC", minutes:[6],
+      d:"M1544 320 L1548 320 A60 60 0 0 1 1484 380 L1244 380"
+    },
+    {
+      id:"eal-racecourse", line:"EAL", order:"SHT RAC UNI", minutes:[3,4],
+      d:"M2364 660 L2364 600 Q2364 570 2374 570 A50 50 0 1 0 2374 470 Q2364 470 2364 440 L2364 400 A80 80 0 0 0 2284 320",
+      dashed:true
+    },
+    {
+      id:"tml", line:"TML",
+      order:"TUM SIH TIS LOP YUL KSR TWW MEF NAC AUS ETS HUH HOM TKW SUW KAT DIH HIK TAW CKT STW CIO SHM TSH HEO MOS WKS",
+      minutes:[3,5,3,2,5,6,5,3,3,2,2,2,2,2,2,3,4,3,2,2,2,2,3,2,2,2],
+      d:`M390 760 L390 380 A60 60 0 0 1 510 380 L510 780
+         A80 80 0 0 0 590 860 L1330 860 A100 100 0 0 1 1430 960
+         L1430 1098.6 A100 100 0 0 0 1459.3 1169.3
+         L1880.7 1590.7 A100 100 0 0 0 1946.4 1620 L2158.6 1620
+         A100 100 0 0 0 2224.3 1590.7 L2391.7 1423.3
+         A100 100 0 0 1 2462.4 1394 L2562.6 1394
+         A100 100 0 0 0 2633.3 1364.7 L2814.7 1183.3
+         A100 100 0 0 0 2844 1120 L2844 980
+         A100 100 0 0 0 2744 880 L2418 880
+         A40 40 0 0 1 2378 840 L2378 780
+         A40 40 0 0 1 2418 740 L2544 740
+         A80 80 0 0 0 2624 660 L2624 400
+         A80 80 0 0 1 2704 320 L3604 320`
+    },
+    {
+      id:"sil", line:"SIL", order:"ADM OCP WCH LET SOH", minutes:[6,2,3,2],
+      d:`M1895 1882 L1915 1882 A100 100 0 0 1 2015 1982
+         L2015 2042 A100 100 0 0 1 1915 2142 L1675 2142
+         A100 100 0 0 0 1604.3 2171.3 L1542.9 2232.7
+         A100 100 0 0 1 1472.2 2262 L1235 2262`
+    },
+    {
+      id:"tcl", line:"TCL", order:"HOK KOW OLY NAC LAK TSY SUN TUC",
+      minutes:[3,2,3,4,4,6,10],
+      d:`M1710 1786 L1516 1786 A86 86 0 0 1 1416 1700
+         L1416 1114 A100 100 0 0 0 1316 1014 L1209.4 1014
+         A100 100 0 0 0 1138.7 1043.3 L955.8 1234.1
+         A20 20 0 0 0 969.9 1240 A20 20 0 0 1 964.1 1245.9 L630 1580`
+    },
+    {
+      id:"ael", line:"AEL", order:"HOK KOW TSY AIR AWE", minutes:[3,9,13,2],
+      d:`M1710 1800 L1502 1800 A100 100 0 0 1 1402 1700
+         L1402 1114 A86 86 0 0 0 1316 1028 L1209.3 1028
+         A86 86 0 0 0 1148.5 1053.1 L975.9 1234.1
+         A20 20 0 0 1 961.8 1240 A20 20 0 0 0 944.3 1245.9
+         L684 1505.6 A80 80 0 0 1 570.9 1392.5 L648.4 1315`
+    },
+    {
+      id:"drl", line:"DRL", order:"SUN DIS", minutes:[5],
+      d:"M900 1330 L930 1300 A50 50 0 0 1 1010 1340 L1010 1460"
+    }
+  ];
+
+  const tracks = new Map();
+  const platformConnectors = new Map();
+
+  // Dynamic <p> insertion/deletion based on screen width
+  function handleResponsiveSpaceParagraphs() {
+    const spaceContainers = document.querySelectorAll('.space-y-5');
+    const screenWidth = window.innerWidth;
+
+    spaceContainers.forEach(container => {
+      let existingP = container.querySelector('.responsive-dynamic-p');
+
+      if (screenWidth > 1050) {
+        if (!existingP) {
+          const p = document.createElement('p');
+          p.className = 'responsive-dynamic-p';
+          p.textContent = ''; // Add your desired text here if needed
+          container.insertBefore(p, container.firstChild);
+        }
+      } else if (screenWidth < 600) {
+        if (existingP) {
+          existingP.remove();
+        }
+      }
+    });
+  }
+
+  // Run on load and window resize
+  window.addEventListener('resize', handleResponsiveSpaceParagraphs);
+  handleResponsiveSpaceParagraphs();
+
+  function distanceSquared(point, x, y) {
+    return (point.x-x)**2 + (point.y-y)**2;
+  }
+
+  function project(track, x, y) {
+    let bestLength = 0, bestDistance = Infinity;
+    for (const sample of track.samples) {
+      const distance = distanceSquared(sample.point, x, y);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        bestLength = sample.length;
+      }
+    }
+    let low = Math.max(0, bestLength-7);
+    let high = Math.min(track.length, bestLength+7);
+    for (let i=0; i<32; i++) {
+      const a = low+(high-low)/3;
+      const b = high-(high-low)/3;
+      if (distanceSquared(track.path.getPointAtLength(a),x,y) <
+          distanceSquared(track.path.getPointAtLength(b),x,y)) high=b;
+      else low=a;
+    }
+    let length = (low+high)/2;
+    if (distanceSquared(track.path.getPointAtLength(0),x,y)<.001) length=0;
+    if (distanceSquared(track.path.getPointAtLength(track.length),x,y)<.001)
+      length=track.length;
+    const point = track.path.getPointAtLength(length);
+    return {
+      x:point.x, y:point.y, length,
+      trackId:track.id, line:track.line
+    };
+  }
+
+  function addEdge(from, to, metadata) {
+    adjacency.get(from).push({from,to,...metadata});
+  }
+
+  for (const definition of trackDefinitions) {
+    const order = definition.order.split(" ");
+    if (definition.minutes.length !== order.length-1)
+      throw new Error(`Travel-time count mismatch: ${definition.id}`);
+
+    const path = svgEl("path", {
+      d:definition.d, class:"track", stroke:lines[definition.line].color
+    });
+    if (definition.dashed) path.setAttribute("stroke-dasharray","12 14");
+    $("track-backgrounds").appendChild(svgEl("path", {
+      d:definition.d, class:"track-bg"
+    }));
+    $("tracks").appendChild(path);
+
+    const track = {
+      ...definition, order, path,
+      length:path.getTotalLength(), samples:[]
+    };
+    for (let length=0; length<track.length; length+=6)
+      track.samples.push({length,point:path.getPointAtLength(length)});
+    track.samples.push({
+      length:track.length, point:path.getPointAtLength(track.length)
+    });
+    tracks.set(track.id,track);
+
+    for (const id of order) {
+      const station = stations.get(id);
+      station.anchors.set(track.id,project(track,station.x,station.y));
+      station.lines.add(track.line);
+    }
+
+    for (let i=0; i<order.length-1; i++) {
+      const from=order[i], to=order[i+1];
+      const a=stations.get(from).anchors.get(track.id);
+      const b=stations.get(to).anchors.get(track.id);
+      const metadata={
+        kind:"rail", line:track.line, trackId:track.id,
+        minutes:definition.minutes[i], path,
+        start:a.length, end:b.length,
+        fromAnchor:a, toAnchor:b
+      };
+      addEdge(from,to,metadata);
+      addEdge(to,from,{
+        ...metadata, start:b.length,end:a.length,
+        fromAnchor:b,toAnchor:a
+      });
+    }
+  }
+
+  function connectorKey(stationId, a, b) {
+    return `${stationId}:${[a,b].sort().join(":")}`;
+  }
+
+  for (const station of stations.values()) {
+    const anchors=[...station.anchors.values()];
+    station.displayX=anchors.reduce((sum,a)=>sum+a.x,0)/anchors.length;
+    station.displayY=anchors.reduce((sum,a)=>sum+a.y,0)/anchors.length;
+
+    for (let i=0; i<anchors.length; i++) {
+      for (let j=i+1; j<anchors.length; j++) {
+        const a=anchors[i],b=anchors[j];
+        const path=svgEl("path", {
+          d:`M${a.x} ${a.y} L${b.x} ${b.y}`,class:"connector"
+        });
+        $("connectors").appendChild(path);
+        platformConnectors.set(connectorKey(station.id,a.trackId,b.trackId),{
+          path,firstTrack:a.trackId,length:path.getTotalLength()
+        });
+      }
+    }
+  }
+
+  function addWalkingLink(from, fromTrack, to, toTrack, minutes) {
+    const a=stations.get(from).anchors.get(fromTrack);
+    const b=stations.get(to).anchors.get(toTrack);
+    const path=svgEl("path",{
+      d:`M${a.x} ${a.y} L${b.x} ${b.y}`,
+      class:"connector walking-link"
+    });
+    $("connectors").appendChild(path);
+    const length=path.getTotalLength();
+    addEdge(from,to,{
+      kind:"walk",line:"WALK",minutes,path,start:0,end:length,
+      fromAnchor:a,toAnchor:b
+    });
+    addEdge(to,from,{
+      kind:"walk",line:"WALK",minutes,path,start:length,end:0,
+      fromAnchor:b,toAnchor:a
+    });
+  }
+  addWalkingLink("CEN","twl","HOK","tcl",5);
+  addWalkingLink("TST","twl","ETS","tml",8);
+
+  function renderStations() {
+    for (const station of stations.values()) {
+      const x=station.displayX,y=station.displayY;
+      const anchors=[...station.anchors.values()];
+      const group=svgEl("g",{
+        class:"station",tabindex:"0",role:"button",
+        "aria-label":`${station.name}, ${station.zh}. Select station.`
+      });
+      const title=svgEl("title");
+      title.textContent=`${station.zh} · ${station.name}\n`+
+        [...station.lines].map(id=>lines[id].name).join(" / ");
+      group.appendChild(title);
+      group.appendChild(svgEl("circle",{
+        cx:x,cy:y,r:28,class:"station-ring"
+      }));
+
+      if (station.lines.size>1) {
+        // Special case for Yau Ma Tei (YMT) and Nam Cheong (NAC):
+        // YMT and NAC are parallel transfer station nodes, but their anchor 
+        // coordinates (especially the Y values) are slightly different from the station centers.
+        // This causes the calculated transfer pill shape to look sloped rather than perfectly horizontal.
+        // Instead of using the default multi-anchor converging path calculation, we explicitly
+        // define a clean horizontal line (from x-7 to x+7) to render a straight pill.
+        const d = (station.id==="YMT" || station.id==="NAC")?`M${x-7} ${y} L${x+7} ${y}`:
+                  anchors.map(a=>`M${x} ${y} L${a.x} ${a.y}`).join(" ");
+        group.appendChild(svgEl("path",{
+          d,fill:"none",stroke:"#020617","stroke-width":22,
+          "stroke-linecap":"round","stroke-linejoin":"round"
+        }));
+        group.appendChild(svgEl("path",{d,class:"transfer-station-node"}));
+
+      } else if(station.id==="TKO"){
+        // Special case for Tseung Kwan O (TKO) :
+        // TKO is a single-line station on the map grid, but uses the transfer pill 
+        // node shape to visually highlight its status as a "line branch" interchange.
+        const d = `M${x} ${y} L${x} ${y+14}`;
+        group.appendChild(svgEl("path",{
+          d,fill:"none",stroke:"#020617","stroke-width":22,
+          "stroke-linecap":"round","stroke-linejoin":"round"
+        }));
+        group.appendChild(svgEl("path",{d,class:"transfer-station-node"}));
+      } else {
+          group.appendChild(svgEl("circle",{
+          cx:x,cy:y,r:10,class:"station-node"
+        }));
+      }
+      group.appendChild(svgEl("circle",{
+        cx:x,cy:y,r:28,class:"station-hit"
+      }));
+
+      let labelX=x,zhY=y-60,enY=y-35,anchor="middle";
+      if(station.side==="bottom"){zhY=y+50;enY=y+75;}
+      if(station.side==="left"){
+        labelX=x-38;zhY=y-12;enY=y+13;anchor="end";
+      }
+      if(station.side==="right"){
+        labelX=x+38;zhY=y-12;enY=y+13;anchor="start";
+      }
+
+      const zh=svgEl("text",{
+        x:labelX,y:zhY,class:"stn-zh","text-anchor":anchor
+      });
+      zh.textContent=station.zh;
+      const en=svgEl("text",{
+        x:labelX,y:enY,class:"stn-en","text-anchor":anchor
+      });
+      en.textContent=station.name;
+      group.append(zh,en);
+
+      // Add PolyU logo to Hung Hom station
+      if(station.id ==="HUH"){
+        const svgCanvas = svgEl('svg', { x: '2039', y: '1275', width: '450', height: '450' });
+        const PolyULogo = svgEl('image', {
+          href: 'Images/PolyULogo.png', 
+          width: '400',
+          height: '400'
+        });
+        svgCanvas.appendChild(PolyULogo);
+        group.append(svgCanvas);
+      }
+
+      group.addEventListener("click",event=>{
+        event.stopPropagation();
+        chooseStation(station.id);
+      });
+
+      station.element=group;
+      $("stations").appendChild(group);
+    }
+  }
+
+  // Requirement 3: Hardcoded allow-walk to always be true
+  function availableEdges(id) {
+    return adjacency.get(id);
+  }
+
+  function stateKey(station,line) { return `${station}|${line||"NONE"}`; }
+  function compareCost(a,b,mode) {
+    const first=mode==="fastest" ? a.time-b.time : a.connections-b.connections;
+    if(Math.abs(first)>1e-9) return first;
+    return mode==="fastest"
+      ? a.connections-b.connections
+      : a.time-b.time;
+  }
+
+  function findRoute(origin,destination,mode) {
+    // Requirement 3: Fixed transfer penalty time of 4 minutes
+    const penalty = 4;
+    const start={
+      station:origin,lastLine:null,time:0,connections:0,
+      previous:null,edge:null,transferAdded:0
+    };
+    const records=new Map([[stateKey(origin,null),start]]);
+    const settled=new Set();
+    let end=null;
+
+    while(true){
+      let current=null,currentKey=null;
+      for(const [key,record] of records){
+        if(settled.has(key)) continue;
+        if(!current||compareCost(record,current,mode)<0){
+          current=record;
+          currentKey=key;
+        }
+      }
+      if(!current) break;
+      settled.add(currentKey);
+      if(current.station===destination){end=current;break;}
+
+      for(const edge of availableEdges(current.station)){
+        const switching=edge.kind==="rail" && current.lastLine &&
+          current.lastLine!==edge.line;
+        const transferAdded=switching ? penalty : 0;
+        const lastLine=edge.kind==="rail" ? edge.line : current.lastLine;
+        const next={
+          station:edge.to,lastLine,
+          time:current.time+edge.minutes+transferAdded,
+          connections:current.connections+1,
+          previous:current,edge,transferAdded
+        };
+        const key=stateKey(next.station,lastLine);
+        if(settled.has(key)) continue;
+        const old=records.get(key);
+        if(!old||compareCost(next,old,mode)<0) records.set(key,next);
+      }
+    }
+    if(!end) return null;
+
+    const chain=[];
+    for(let cursor=end;cursor;cursor=cursor.previous) chain.push(cursor);
+    chain.reverse();
+
+    const steps=chain.slice(1).map(record=>({
+      edge:record.edge,transferAdded:record.transferAdded
+    }));
+    const edges=steps.map(step=>step.edge);
+    const changes=[];
+    let lastRail=null,pendingWalks=[];
+
+    for(const step of steps){
+      const edge=step.edge;
+      if(edge.kind==="walk"){pendingWalks.push(edge);continue;}
+      if(step.transferAdded){
+        changes.push({
+          station:edge.from,fromLine:lastRail.line,toLine:edge.line,
+          minutes:step.transferAdded,walks:[...pendingWalks]
+        });
+      }
+      lastRail=edge;
+      pendingWalks=[];
+    }
+
+    const riding=edges.filter(e=>e.kind==="rail").reduce((sum,e)=>sum+e.minutes,0);
+    const walking=edges.filter(e=>e.kind==="walk").reduce((sum,e)=>sum+e.minutes,0);
+    const transferring=steps.reduce((sum,s)=>sum+s.transferAdded,0);
+    return {
+      mode,steps,edges,changes,
+      stationIds:chain.map(record=>record.station),
+      riding,walking,transferring,total:riding+walking+transferring,
+      stops:edges.filter(e=>e.kind==="rail").length,
+      connections:edges.length
+    };
+  }
+
+  let mode="fastest";
+  let routeOptions={fastest:null,shortest:null};
+  let currentRoute=null;
+  let routePoints=[];
+  let subPathD="";
+  let routeLength=0;
+  let dur=0;
+  let progress=0;
+  let playing=false;
+  let effectsPaused=false;
+  let lastFrameTime=null;
+  let frameId=null;
+
+  function sample(path,start,end,points) {
+    const count=Math.max(1,Math.ceil(Math.abs(end-start)/2.5));
+    for(let i=0;i<=count;i++){
+      const p=path.getPointAtLength(start+(end-start)*i/count);
+      const previous=points[points.length-1];
+      if(!previous||Math.hypot(p.x-previous.x,p.y-previous.y)>.0001)
+        points.push({x:p.x,y:p.y});
+    }
+  }
+
+  function sampleConnector(stationId,incoming,outgoing,points) {
+    if(incoming.trackId===outgoing.trackId) return;
+    const connection=platformConnectors.get(
+      connectorKey(stationId,incoming.trackId,outgoing.trackId)
+    );
+    if(!connection) throw new Error(`Missing connector at ${stationId}`);
+    const forward=connection.firstTrack===incoming.trackId;
+    sample(connection.path,
+      forward?0:connection.length,
+      forward?connection.length:0,
+      points);
+  }
+
+  function buildRoute(route) {
+    const points=[];
+    route.edges.forEach((edge,index)=>{
+      if(index>0) sampleConnector(
+        edge.from,route.edges[index-1].toAnchor,edge.fromAnchor,points
+      );
+      sample(edge.path,edge.start,edge.end,points);
+    });
+    if(!points.length){
+      const station=stations.get(route.stationIds[0]);
+      points.push({x:station.displayX,y:station.displayY});
+    }
+    routePoints=points;
+    subPathD=points.map((p,i)=>
+      `${i===0?"M":"L"}${p.x.toFixed(4)} ${p.y.toFixed(4)}`
+    ).join(" ");
+    $("route-glow").setAttribute("d",subPathD);
+    $("route-core").setAttribute("d",subPathD);
+    routeLength=$("route-core").getTotalLength();
+  }
+
+  // Requirement 1: Fixed speed logic
+  function updateSpeed() {
+    dur = routeLength > 0 ? routeLength / (180 * ANIMATION_SPEED) : 0;
+    $("route-core").style.animationDuration = `${1.1 / ANIMATION_SPEED}s`;
+    lastFrameTime = null;
+  }
+
+  function positionDot() {
+    if(!currentRoute||!routePoints.length) return;
+    const point=routeLength>0
+      ? $("route-core").getPointAtLength(routeLength*progress)
+      : routePoints[0];
+    $("moving-dot").setAttribute("transform",`translate(${point.x} ${point.y})`);
+    $("moving-dot").setAttribute("visibility","visible");
+  }
+
+  function playbackUI() {
+    svg.classList.toggle("effects-paused",effectsPaused);
+    $("motion-status").textContent=
+      !currentRoute?"No route":
+      routeLength===0?"Already at destination":
+      effectsPaused?"Animation paused":
+      progress>=1?"Arrived · Route flow continues":
+      `Travelling · ${Math.round(progress*100)}%`;
+  }
+
+  function stopDot() {
+    if(frameId!==null) cancelAnimationFrame(frameId);
+    frameId=null;playing=false;lastFrameTime=null;
+  }
+
+  function tick(timestamp) {
+    if(!playing) return;
+    if(lastFrameTime!==null&&dur>0)
+      progress=Math.min(1,progress+(timestamp-lastFrameTime)/(dur*1000));
+    lastFrameTime=timestamp;
+    positionDot();
+    playbackUI();
+    if(progress>=1){
+      stopDot();playbackUI();
+    } else frameId=requestAnimationFrame(tick);
+  }
+
+  function startDot(restart=false) {
+    stopDot();
+    if(!currentRoute) return;
+    if(restart) progress=0;
+    effectsPaused=false;
+    positionDot();
+    if(routeLength>0&&progress<1){
+      playing=true;
+      frameId=requestAnimationFrame(tick);
+    }
+    playbackUI();
+  }
+
+  // Requirement 2: Simplified Route Analytics & Station-by-Station List
+  function renderAnalytics(route) {
+    $("total-time").textContent=fmt(route.total);
+    $("ride-time").textContent=fmt(route.riding);
+    $("transfer-time").textContent=fmt(route.transferring);
+    $("walk-time").textContent=fmt(route.walking);
+    $("stops").textContent=route.stops;
+    $("transfers").textContent=route.changes.length;
+    $("mode-badge").textContent=mode==="fastest"?"Fastest time":"Fewest stations";
+
+    // Collapse/hide the Station-by-station times accordion on every update
+    const detailsEl = $("itinerary").closest("details");
+    if (detailsEl) {
+      detailsEl.open = false;
+    }
+
+    $("itinerary").replaceChildren();
+    $("itinerary").appendChild(textNode("li",
+      `Start: ${stations.get(route.stationIds[0]).name} · 0 min`,
+      "itinerary-row text-sky-300"
+    ));
+
+    for(const step of route.steps){
+      const edge=step.edge;
+      if(step.transferAdded){
+        // Requirement 2.3: Reformat Transfer Line Text -> [Previous Line Name] → [New Line Name] · [X] min
+        const fromLineName = lines[step.edge.line] ? lines[step.edge.line].name : step.edge.line;
+        const prevEdge = route.steps[route.steps.indexOf(step) - 1]?.edge;
+        const prevLineName = prevEdge && lines[prevEdge.line] ? lines[prevEdge.line].name : "";
+
+        const transferLabel = prevLineName 
+          ? `${prevLineName} → ${lines[edge.line].name} · ${fmt(step.transferAdded)} min`
+          : `Transfer to ${lines[edge.line].name} · ${fmt(step.transferAdded)} min`;
+
+        $("itinerary").appendChild(textNode("li",
+          transferLabel,
+          "itinerary-row text-yellow-200"
+        ));
+      }
+      
+      // Requirement 2.3: Only show segment time/leg duration, omitting cumulative min
+      const row=textNode("li","", "itinerary-row");
+      row.appendChild(textNode("div",
+        `${stations.get(edge.from).name} → ${stations.get(edge.to).name}`,
+        "text-slate-200"
+      ));
+      row.appendChild(textNode("div",
+        `${edge.kind==="walk"?"Walk":lines[edge.line].name} · ${edge.minutes} min`,
+        "text-slate-500"
+      ));
+      $("itinerary").appendChild(row);
+    }
+  }
+
+  function renderComparison() {
+    for(const key of ["fastest","shortest"]){
+      const route=routeOptions[key];
+      $(`${key}-comparison`).textContent=route
+        ?`${fmt(route.total)} min · ${route.connections} connections`
+        :"No route";
+      const button=$(`${key}-choice`);
+      button.classList.toggle("selected",mode===key);
+      button.setAttribute("aria-pressed",String(mode===key));
+    }
+  }
+
+  function showSelectedRoute() {
+    stopDot();
+    currentRoute=routeOptions[mode];
+    const origin=$("origin").value,destination=$("destination").value;
+    $("journey-title").textContent=
+      `${stations.get(origin).name} → ${stations.get(destination).name}`;
+    renderComparison();
+
+    for(const station of stations.values()){
+      station.element.classList.toggle("origin",station.id===origin);
+      station.element.classList.toggle("destination",station.id===destination);
+      station.element.classList.remove("on-route");
+    }
+
+    if(!currentRoute){
+      routeLength=0;routePoints=[];progress=0;
+      $("route-core").setAttribute("d","");
+      $("route-glow").setAttribute("d","");
+      $("moving-dot").setAttribute("visibility","hidden");
+      for(const id of ["total-time","ride-time","transfer-time","walk-time","stops","transfers"])
+        $(id).textContent="—";
+      $("itinerary").replaceChildren();
+      for(const track of tracks.values()) track.path.style.opacity="1";
+      updateSpeed();playbackUI();setupArrivalDirections();
+      return;
+    }
+
+    for(const id of currentRoute.stationIds)
+      stations.get(id).element.classList.add("on-route");
+    const used=new Set(currentRoute.edges.filter(e=>e.kind==="rail").map(e=>e.line));
+    const unusedOpacity = document.documentElement.getAttribute("data-theme") === "light" ? ".25" : ".65";
+    for(const track of tracks.values())
+      track.path.style.opacity=!used.size||used.has(track.line)?"1":unusedOpacity;
+
+    buildRoute(currentRoute);
+    renderAnalytics(currentRoute);
+    updateSpeed();
+    progress=0;
+    startDot(true);
+    setupArrivalDirections();
+  }
+
+  function setRouteError(msg) {
+    const el = $("route-error");
+    if (!el) return;
+    if (msg) {
+      el.textContent = msg;
+      el.hidden = false;
+    } else {
+      el.textContent = "";
+      el.hidden = true;
+    }
+  }
+
+  function calculate() {
+    const origin = $("origin").value;
+    const destination = $("destination").value;
+
+    if (origin === destination) {
+      setRouteError("Origin and destination are the same. Choose two different stations.");
+      routeOptions = { fastest: null, shortest: null };
+      showSelectedRoute();
+      return;
+    }
+
+    setRouteError("");
+    routeOptions = {
+      fastest: findRoute(origin, destination, "fastest"),
+      shortest: findRoute(origin, destination, "shortest")
+    };
+    showSelectedRoute();
+  }
+
+  function chooseStation(id) {
+    const target=document.querySelector('input[name="target"]:checked').value;
+    $(target).value=id;
+    const next=target==="origin"?"destination":"origin";
+    document.querySelector(`input[name="target"][value="${next}"]`).checked=true;
+    $("click-hint").textContent=
+      `${stations.get(id).name} selected as ${target}. Next click sets ${next}.`;
+    calculate();
+  }
+
+  let arrivalEdges = [];
+
+  function directionKey(edge) {
+    return `${edge.from}:${edge.line}:${edge.trackId}:${edge.to}`;
+  }
+
+  function setupArrivalDirections() {
+    const select = $("arrival-direction");
+    const old = select.value;
+    const origin = $("origin").value;
+    arrivalEdges = adjacency.get(origin).filter(edge => edge.kind === "rail");
+    select.replaceChildren();
+
+    for (const edge of arrivalEdges) {
+      const option = document.createElement("option");
+      option.value = directionKey(edge);
+      option.textContent = `${lines[edge.line].name} · direction towards ${stations.get(edge.to).name}`;
+      select.appendChild(option);
+    }
+
+    const first = currentRoute?.edges[0];
+    if (first?.kind === "rail") {
+      select.value = directionKey(first);
+    } else if (arrivalEdges.some(edge => directionKey(edge) === old)) {
+      select.value = old;
+    }
+    select.disabled = !arrivalEdges.length;
+    updateArrivals();
+  }
+
+  // ---------- Official MTR API code mapping ----------
+const apiLineMapping = {
+  TWL: "TWL",   // Tsuen Wan Line
+  KTL: "KTL",   // Kwun Tong Line
+  ISL: "ISL",   // Island Line
+  TKL: "TKL",   // Tseung Kwan O Line
+  EAL: "EAL",   // East Rail Line
+  TML: "TML",   // Tuen Ma Line
+  SIL: "SIL",   // South Island Line
+  TCL: "TCL",   // Tung Chung Line
+  AEL: "AEL",   // Airport Express
+  DRL: "DRL"    // Disneyland Resort Line
+};
+
+const apiStationMapping = {
+  // Tsuen Wan Line
+  TSW: "TSW", TWH: "TWH", KWH: "KWH", KWF: "KWF", LAK: "LAK",
+  MEF: "MEF", LCK: "LCK", CSW: "CSW", SSP: "SSP", PRE: "PRE",
+  MOK: "MOK", YMT: "YMT", JOR: "JOR", TST: "TST", ADM: "ADM", CEN: "CEN",
+  // Kwun Tong Line
+  WHA: "WHA", HOM: "HOM", SKM: "SKM", KOT: "KOT", LOF: "LOF",
+  WTS: "WTS", DIH: "DIH", CHH: "CHH", KOB: "KOB", NTK: "NTK",
+  KWT: "KWT", LAT: "LAT", YAT: "YAT", TIK: "TIK",
+  // Island Line
+  KET: "KET", HKU: "HKU", SYP: "SYP", SHW: "SHW",
+  WAC: "WAC", CAB: "CAB", TIH: "TIH", FOH: "FOH", NOP: "NOP",
+  QUB: "QUB", TAK: "TAK", SWH: "SWH", SKW: "SKW", HFC: "HFC", CHW: "CHW",
+  // Tseung Kwan O Line
+  TKO: "TKO", HAH: "HAH", POA: "POA", LHP: "LHP",
+  // East Rail Line
+  LOW: "LOW", LMC: "LMC", SHS: "SHS", FAN: "FAN", TWO: "TWO",
+  TAP: "TAP", UNI: "UNI", FOT: "FOT", RAC: "RAC", SHT: "SHT",
+  TAW: "TAW", MKK: "MKK", HUH: "HUH", EXC: "EXC",
+  // Tuen Ma Line
+  TUM: "TUM", SIH: "SIH", TIS: "TIS", LOP: "LOP", YUL: "YUL",
+  KSR: "KSR", TWW: "TWW", NAC: "NAC", AUS: "AUS", ETS: "ETS",
+  TKW: "TKW", SUW: "SUW", KAT: "KAT", HIK: "HIK", CKT: "CKT",
+  STW: "STW", CIO: "CIO", SHM: "SHM", TSH: "TSH", HEO: "HEO",
+  MOS: "MOS", WKS: "WKS",
+  // South Island Line
+  OCP: "OCP", WCH: "WCH", LET: "LET", SOH: "SOH",
+  // Tung Chung / Airport Express
+  HOK: "HOK", KOW: "KOW", OLY: "OLY", TSY: "TSY",
+  SUN: "SUN", TUC: "TUC", AIR: "AIR", AWE: "AWE",
+  // Disneyland
+  DIS: "DIS"
+};
+
+// Canonical station order for each line (used to decide UP / DOWN)
+const lineOrder = {
+  TWL: "CEN ADM TST JOR YMT MOK PRE SSP CSW LCK MEF LAK KWF KWH TWH TSW".split(" "),
+  KTL: "WHA HOM YMT MOK PRE SKM KOT LOF WTS DIH CHH KOB NTK KWT LAT YAT TIK".split(" "),
+  ISL: "KET HKU SYP SHW CEN ADM WAC CAB TIH FOH NOP QUB TAK SWH SKW HFC CHW".split(" "),
+  TKL: "NOP QUB YAT TIK TKO HAH POA LHP".split(" "),   // note: LOHAS is a branch
+  EAL: "ADM EXC HUH MKK KOT TAW SHT FOT UNI TAP TWO FAN SHS LOW".split(" "),
+  TML: "WKS MOS HEO TSH SHM CIO STW CKT TAW HIK DIH KAT SUW TKW HOM HUH ETS AUS NAC MEF TWW KSR YUL LOP TIS SIH TUM".split(" "),
+  SIL: "ADM OCP WCH LET SOH".split(" "),
+  TCL: "HOK KOW OLY NAC LAK TSY SUN TUC".split(" "),
+  AEL: "HOK KOW TSY AIR AWE".split(" "),
+  DRL: "SUN DIS".split(" ")
+};
+
+async function updateArrivals() {
+  const now = new Date();
+  $("device-clock").textContent =
+    `Device time: ${now.toLocaleTimeString()} · Live MTR API (20s interval)`;
+
+  const edge = arrivalEdges.find(e => directionKey(e) === $("arrival-direction").value);
+  if (!edge) {
+    $("arrival-note").textContent = "No origin departure direction is available.";
+    $("headway-note").textContent = "";
+    ["arrival-one-time","arrival-two-time","arrival-one-countdown","arrival-two-countdown"]
+      .forEach(id => $(id).textContent = "—");
+    return;
+  }
+
+  const apiLine = apiLineMapping[edge.line] || edge.line;
+  const apiSta  = apiStationMapping[edge.from] || edge.from;
+
+  $("arrival-one-time").textContent = "…";
+  $("arrival-two-time").textContent = "…";
+  $("arrival-one-countdown").textContent = "fetching...";
+  $("arrival-two-countdown").textContent = "fetching...";
+
+  try {
+    const response = await fetch(
+      `https://rt.data.gov.hk/v1/transport/mtr/getSchedule.php?line=${apiLine}&sta=${apiSta}`
+    );
+    const result = await response.json();
+
+    if (result.status !== 1 || !result.data) {
+      throw new Error(result.message || "API data unavailable");
+    }
+
+    const stationDataKey = `${apiLine}-${apiSta}`;
+    const lineData = result.data[stationDataKey];
+
+    if (!lineData) {
+      $("arrival-note").textContent =
+        `No live schedule data returned for ${apiSta} (${apiLine}).`;
+      ["arrival-one-time","arrival-two-time"].forEach(id => $(id).textContent = "—");
+      ["arrival-one-countdown","arrival-two-countdown"].forEach(id => $(id).textContent = "No data");
+      return;
+    }
+
+    // ---------- Robust UP / DOWN decision ----------
+    let travellingDirection = "UP";
+    const order = lineOrder[edge.line];
+    if (order) {
+      const fromIdx = order.indexOf(edge.from);
+      const toIdx   = order.indexOf(edge.to);
+      if (fromIdx !== -1 && toIdx !== -1) {
+        // Higher index in the canonical list = towards the “UP” terminal
+        travellingDirection = toIdx > fromIdx ? "UP" : "DOWN";
+      }
+    } else {
+      // ultimate fallback – keep previous behaviour
+      travellingDirection = "UP";
+    }
+
+    let trains = lineData[travellingDirection] || [];
+    if (!trains.length) {
+      // if preferred direction is empty, try the other one
+      trains = (lineData.UP || []).concat(lineData.DOWN || []);
+    }
+    trains.sort((a, b) => parseInt(a.seq) - parseInt(b.seq));
+
+    const [one, two] = trains;
+
+    if (one) {
+      const destName = stations.get(one.dest)?.name || one.dest;
+      $("arrival-one-time").textContent = (one.ttnt < 2) ? `Arriving` : `${one.ttnt} min`;
+      $("arrival-one-countdown").textContent = `to ${destName} (Plat ${one.plat})`;
+    } else {
+      $("arrival-one-time").textContent = "—";
+      $("arrival-one-countdown").textContent = "No data";
+    }
+
+    if (two) {
+      const destName2 = stations.get(two.dest)?.name || two.dest;
+      $("arrival-two-time").textContent = (two.ttnt < 2) ? `Arriving` : `${two.ttnt} min`;
+      $("arrival-two-countdown").textContent = `to ${destName2} (Plat ${two.plat})`;
+    } else {
+      $("arrival-two-time").textContent = "—";
+      $("arrival-two-countdown").textContent = "No data";
+    }
+
+    $("arrival-note").textContent =
+      `Live data for ${stations.get(edge.from).name}`;
+    $("headway-note").textContent =
+      `System Status: ${result.isdelay === "Y" ? "⚠️ Delays Reported" : "Normal Service"}`;
+
+  } catch (error) {
+    console.error("Failed to fetch MTR real-time arrivals:", error);
+    $("arrival-note").textContent = "Failed to connect to MTR live API.";
+    $("arrival-one-time").textContent = "No data";
+    $("arrival-two-time").textContent = "No data";
+    $("arrival-one-countdown").textContent = "—";
+    $("arrival-two-countdown").textContent = "—";
+  }
+}
+
+  // ---------- Theme (light / dark) ----------
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    try { localStorage.setItem("mtr-theme", next); } catch (_) {}
+    const toggle = $("theme-toggle");
+    if (toggle) {
+      toggle.setAttribute("aria-label", next === "light" ? "Switch to dark mode" : "Switch to light mode");
+      toggle.title = next === "light" ? "Switch to dark mode" : "Switch to light mode";
+    }
+    // Refresh unused line opacity for the current route under the new theme
+    if (currentRoute) {
+      const used = new Set(currentRoute.edges.filter(e => e.kind === "rail").map(e => e.line));
+      const unusedOpacity = next === "light" ? ".25" : ".65";
+      for (const track of tracks.values())
+        track.path.style.opacity = !used.size || used.has(track.line) ? "1" : unusedOpacity;
+    }
+  }
+
+  (function initTheme() {
+    let preferred = "dark";
+    try {
+      const stored = localStorage.getItem("mtr-theme");
+      if (stored === "light" || stored === "dark") preferred = stored;
+      else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) preferred = "light";
+    } catch (_) {}
+    applyTheme(preferred);
+  })();
+
+  // Dynamically inject CSS for item hover states adapting to dark/light themes
+  (function injectHoverStyles() {
+    const style = document.createElement("style");
+    style.textContent = `
+      .crud-item {
+        padding: 8px 10px;
+        border-radius: 8px;
+        transition: background-color 0.15s ease, border-color 0.15s ease;
+      }
+      /* Dark Theme Hover State */
+      .crud-item:hover {
+        background-color: var(--bg-soft, #0f172a);
+      }
+      /* Light Theme Hover State: Darker background color on hover */
+      [data-theme="light"] .crud-item:hover {
+        background-color: var(--border, #cbd5e1);
+      }
+    `;
+    document.head.appendChild(style);
+  })();
+
+  // ---------- Controls ----------
+  const sorted=[...stations.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  for(const select of [$("origin"),$("destination")]){
+    for(const station of sorted){
+      const option=document.createElement("option");
+      option.value=station.id;
+      option.textContent=`${station.name} · ${station.zh}`;
+      select.appendChild(option);
+    }
+    select.addEventListener("change",calculate);
+  }
+
+  for(const line of Object.values(lines)){
+    const row=document.createElement("div");
+    row.className="flex items-center gap-2 text-slate-300";
+    const swatch=document.createElement("span");
+    swatch.className="swatch";
+    swatch.style.background=line.color;
+    row.append(swatch,textNode("span",line.name));
+    $("legend").appendChild(row);
+  }
+
+  $("origin").value="TUM";
+  $("destination").value="DIS";
+
+  $("swap").addEventListener("click",()=>{
+    const origin=$("origin").value;
+    $("origin").value=$("destination").value;
+    $("destination").value=origin;
+    calculate();
+  });
+
+  $("fastest-choice").addEventListener("click",()=>{
+    mode="fastest";showSelectedRoute();
+  });
+  $("shortest-choice").addEventListener("click",()=>{
+    mode="shortest";showSelectedRoute();
+  });
+
+  $("arrival-direction").addEventListener("change",()=>{
+    updateArrivals();
+  });
+
+  document.addEventListener("visibilitychange",()=>{
+    lastFrameTime=null;
+    if(!document.hidden) updateArrivals();
+  });
+
+  $("labels").addEventListener("click",()=>{
+    const hidden=svg.classList.toggle("labels-hidden");
+    $("labels").setAttribute("aria-pressed",String(!hidden));
+  });
+
+  $("theme-toggle").addEventListener("click",()=>{
+    const current = document.documentElement.getAttribute("data-theme") || "dark";
+    applyTheme(current === "dark" ? "light" : "dark");
+  });
+
+  // ---------- Pan, zoom, and two-finger pinch ----------
+  let camera={x: 150, y: 1000, width: 3700, height: 2312.5};
+
+  // Map dimensions based on SVG viewBox (0 0 4000 2500)
+  const MAP_BOUNDS = { minX: 0, minY: 0, maxX: 4000, maxY: 2500 };
+
+  function applyCamera() {
+    // 1. Prevent zooming out further than the initial full view
+    camera.width = Math.min(MAP_BOUNDS.maxX, camera.width);
+    camera.height = Math.min(MAP_BOUNDS.maxY, camera.height);
+
+    // 2. Clamp panning coordinates (x and y) within map boundaries
+    const maxCameraX = MAP_BOUNDS.maxX - camera.width;
+    const maxCameraY = MAP_BOUNDS.maxY - camera.height;
+
+    camera.x = Math.max(MAP_BOUNDS.minX, Math.min(maxCameraX, camera.x));
+    camera.y = Math.max(MAP_BOUNDS.minY, Math.min(maxCameraY, camera.y));
+
+    // 3. Set the clamped viewBox
+    svg.setAttribute("viewBox",
+      `${camera.x} ${camera.y} ${camera.width} ${camera.height}`);
+  }
+
+  function mapPoint(clientX,clientY) {
+    const point=svg.createSVGPoint();
+    point.x=clientX;point.y=clientY;
+    return point.matrixTransform(svg.getScreenCTM().inverse());
+  }
+  
+  function zoom(factor,anchor={
+    x:camera.x+camera.width/2,y:camera.y+camera.height/2
+  }) {
+    const width=Math.max(350,Math.min(6500,camera.width*factor));
+    const ratio=width/camera.width;
+    camera={
+      x:anchor.x-(anchor.x-camera.x)*ratio,
+      y:anchor.y-(anchor.y-camera.y)*ratio,
+      width,height:camera.height*ratio
+    };
+    applyCamera();
+  }
+
+  $("zoom-in").addEventListener("click",()=>zoom(.8));
+  $("zoom-out").addEventListener("click",()=>zoom(1.25));
+  $("reset-view").addEventListener("click",()=>{
+    camera={x: 150, y: 1000, width: 3700, height: 2312.5};applyCamera();
+  });
+  $("fit-route").addEventListener("click",()=>{
+    if(!routePoints.length) return;
+    let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+    for(const point of routePoints){
+      minX=Math.min(minX,point.x);maxX=Math.max(maxX,point.x);
+      minY=Math.min(minY,point.y);maxY=Math.max(maxY,point.y);
+    }
+    camera={
+      x:minX-200,y:minY-180,
+      width:Math.max(550,maxX-minX+400),
+      height:Math.max(400,maxY-minY+360)
+    };
+    applyCamera();
+  });
+
+  svg.addEventListener("wheel",event=>{
+    event.preventDefault();
+    const delta=Math.max(-100,Math.min(100,event.deltaY));
+    zoom(Math.exp(delta*.002),mapPoint(event.clientX,event.clientY));
+  },{passive:false});
+
+  const pointers=new Map();
+  let panAnchor=null,pinchDistance=null;
+
+  function fingerDistance() {
+    const [a,b]=[...pointers.values()];
+    return Math.hypot(a.x-b.x,a.y-b.y);
+  }
+  svg.addEventListener("pointerdown",event=>{
+    if(event.button!==0||event.target.closest(".station")) return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    svg.setPointerCapture(event.pointerId);
+    if(pointers.size===1)
+      panAnchor=mapPoint(event.clientX,event.clientY);
+    else if(pointers.size===2){
+      pinchDistance=fingerDistance();panAnchor=null;
+    }
+  });
+  svg.addEventListener("pointermove",event=>{
+    if(!pointers.has(event.pointerId)) return;
+    pointers.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(pointers.size===2){
+      const distance=fingerDistance();
+      const [a,b]=[...pointers.values()];
+      const center=mapPoint((a.x+b.x)/2,(a.y+b.y)/2);
+      if(distance>0&&pinchDistance>0) zoom(pinchDistance/distance,center);
+      pinchDistance=distance;
+    } else if(pointers.size===1&&panAnchor){
+      const current=mapPoint(event.clientX,event.clientY);
+      camera.x+=panAnchor.x-current.x;
+      camera.y+=panAnchor.y-current.y;
+      applyCamera();
+    }
+  });
+  function endPointer(event) {
+    pointers.delete(event.pointerId);
+    pinchDistance=null;
+    if(pointers.size===1){
+      const remaining=[...pointers.values()][0];
+      panAnchor=mapPoint(remaining.x,remaining.y);
+    } else panAnchor=null;
+  }
+  svg.addEventListener("pointerup",endPointer);
+  svg.addEventListener("pointercancel",endPointer);
+  svg.addEventListener("lostpointercapture",endPointer);
+
+
+  // ========== CRUD: Favourite Stations & Saved Journeys (localStorage) ==========
+  const STORAGE_FAV = "mtr-fav-stations";
+  const STORAGE_JOURNEYS = "mtr-saved-journeys";
+
+  function loadJSON(key, fallback) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+  function saveJSON(key, value) {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch (_) {}
+  }
+
+  let favStations = loadJSON(STORAGE_FAV, []);   // [{id, note, savedAt}] as = "origin" | "destination"
+  let savedJourneys = loadJSON(STORAGE_JOURNEYS, []); // [{id, origin, dest, mode, total, note, name, savedAt}]
+
+  function uid() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  }
+
+  function stationLabel(id) {
+    const s = stations.get(id);
+    return s ? `${s.name} · ${s.zh}` : id;
+  }
+
+  // ----- Favourite Stations -----
+  function isFav(id) {
+    return favStations.some(f => f.id === id);
+  }
+
+  function refreshFavStationMarkers() {
+    for (const station of stations.values()) {
+      if (station.element) {
+        station.element.classList.toggle("favourite", isFav(station.id));
+      }
+    }
+  }
+
+  function renderFavStations() {
+    const list = $("fav-stations-list");
+    const empty = $("fav-stations-empty");
+    if (!list) return;
+    list.replaceChildren();
+    if (!favStations.length) {
+      if (empty) empty.style.display = "block";
+      refreshFavStationMarkers();
+      return;
+    }
+    if (empty) empty.style.display = "none";
+
+    for (const fav of favStations) {
+      const item = document.createElement("div");
+      item.className = "crud-item";
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const title = document.createElement("div");
+      title.className = "title";
+      title.textContent = stationLabel(fav.id);
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      const capitalize = str => str ? str[0].toUpperCase() + str.slice(1) : "";
+      sub.textContent = capitalize(fav.as) + (fav.note ? " · " + fav.note : "");
+      meta.append(title, sub);
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      item.addEventListener("click", () => {
+        const target = fav.as === "destination" ? "destination" : "origin";
+        $(target).value = fav.id;
+        calculate();
+      });
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.textContent = "Note";
+      editBtn.addEventListener("click", () => {
+        const next = prompt("Note for this station (e.g. Home, Office):", fav.note || "");
+        if (next === null) return;
+        fav.note = next.trim();
+        saveJSON(STORAGE_FAV, favStations);
+        renderFavStations();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "danger";
+      delBtn.textContent = "✕";
+      delBtn.title = "Remove favourite";
+      delBtn.addEventListener("click", () => {
+        favStations = favStations.filter(f => f.id !== fav.id);
+        saveJSON(STORAGE_FAV, favStations);
+        renderFavStations();
+      });
+
+      actions.append(editBtn, delBtn);
+      item.append(meta, actions);
+      list.appendChild(item);
+    }
+    refreshFavStationMarkers();
+  }
+
+  function addFavourite(stationId, note = "", as = "origin") {
+    if (!stations.has(stationId)) return;
+    const role = as === "destination" ? "destination" : "origin";
+    const existing = favStations.find(f => f.id === stationId);
+    if (existing) {
+      if (note) existing.note = note;
+      existing.as = role;
+      saveJSON(STORAGE_FAV, favStations);
+      renderFavStations();
+      return;
+    }
+    favStations.unshift({
+      id: stationId,
+      note: note || "",
+      as: role,
+      savedAt: new Date().toISOString()
+    });
+    saveJSON(STORAGE_FAV, favStations);
+    renderFavStations();
+  }
+
+  // ----- Saved Journeys -----
+  function renderSavedJourneys() {
+    const list = $("saved-journeys-list");
+    const empty = $("saved-journeys-empty");
+    if (!list) return;
+    list.replaceChildren();
+    if (!savedJourneys.length) {
+      if (empty) empty.style.display = "block";
+      return;
+    }
+    if (empty) empty.style.display = "none";
+
+    for (const j of savedJourneys) {
+      const item = document.createElement("div");
+      item.className = "crud-item";
+
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      const title = document.createElement("div");
+      title.className = "title";
+      title.textContent = j.name || `${stationLabel(j.origin)} → ${stationLabel(j.dest)}`;
+      const sub = document.createElement("div");
+      sub.className = "sub";
+      const bits = [
+        j.mode === "shortest" ? "Fewest stations" : "Fastest",
+        j.total != null ? `${j.total} min` : null,
+        j.note || null
+      ].filter(Boolean);
+      sub.textContent = bits.join(" · ");
+      meta.append(title, sub);
+
+      item.addEventListener("click", () => {
+        $("origin").value = j.origin;
+        $("destination").value = j.dest;
+        mode = j.mode === "shortest" ? "shortest" : "fastest";
+        calculate();
+      });
+
+      const actions = document.createElement("div");
+      actions.className = "actions";
+
+      const editBtn = document.createElement("button");
+      editBtn.type = "button";
+      editBtn.textContent = "Edit";
+      editBtn.addEventListener("click", () => {
+        const name = j.name;
+        const note = prompt("Change note :", j.note || "");
+        if (note === null) return;
+        j.name = name.trim() || j.name;
+        j.note = note.trim();
+        saveJSON(STORAGE_JOURNEYS, savedJourneys);
+        renderSavedJourneys();
+      });
+
+      const delBtn = document.createElement("button");
+      delBtn.type = "button";
+      delBtn.className = "danger";
+      delBtn.textContent = "✕";
+      delBtn.addEventListener("click", () => {
+        if (!confirm("Delete this saved journey?")) return;
+        savedJourneys = savedJourneys.filter(x => x.id !== j.id);
+        saveJSON(STORAGE_JOURNEYS, savedJourneys);
+        renderSavedJourneys();
+      });
+
+      actions.append(editBtn, delBtn);
+      item.append(meta, actions);
+      list.appendChild(item);
+    }
+  }
+
+  function saveCurrentRoute() {
+    if (!currentRoute) {
+      alert("No route to save. Select origin and destination first.");
+      return;
+    }
+    const origin = $("origin").value;
+    const dest = $("destination").value;
+    const defaultName = `${stations.get(origin).name} → ${stations.get(dest).name}`;
+
+    const note = prompt("Optional note for route: (e.g. Home to PolyU)", "");
+    if (note === null) return;
+
+    savedJourneys.unshift({
+      id: uid(),
+      origin,
+      dest,
+      mode,
+      total: currentRoute.total,
+      name: defaultName,
+      note: (note || "").trim(),
+      savedAt: new Date().toISOString()
+    });
+    saveJSON(STORAGE_JOURNEYS, savedJourneys);
+    renderSavedJourneys();
+  }
+
+  function updateSaveButton() {
+    const btn = $("save-route-btn");
+    if (btn) btn.disabled = !currentRoute;
+  }
+
+  // Wire buttons
+  const saveBtn = $("save-route-btn");
+  if (saveBtn) saveBtn.addEventListener("click", saveCurrentRoute);
+
+  const favOriginBtn = $("fav-current-origin");
+  if (favOriginBtn) favOriginBtn.addEventListener("click", () => {
+    const id = $("origin").value;
+    const note = prompt("Note for this station (e.g. Home):", "");
+    if (note === null) return;
+    addFavourite(id, note.trim(), "origin");
+  });
+
+  const favDestBtn = $("fav-current-dest");
+  if (favDestBtn) favDestBtn.addEventListener("click", () => {
+    const id = $("destination").value;
+    const note = prompt("Note for this station (e.g. Office):", "");
+    if (note === null) return;
+    addFavourite(id, note.trim(), "destination");
+  });
+
+  // Hook into showSelectedRoute so Save button state updates
+  const _origShowSelectedRoute = showSelectedRoute;
+  showSelectedRoute = function () {
+    _origShowSelectedRoute();
+    updateSaveButton();
+  };
+
+  // After stations rendered, mark favourites
+  const _origRenderStations = renderStations;
+  // renderStations already defined; we just call refresh after initial render
+
+  renderFavStations();
+  renderSavedJourneys();
+  updateSaveButton();
+
+  renderStations();
+  refreshFavStationMarkers();
+  applyCamera();
+  calculate();
+  updateSaveButton();
+  setInterval(updateArrivals,20000);
+})();
+</script>
+</body>
+</html>
